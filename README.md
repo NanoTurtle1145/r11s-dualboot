@@ -28,6 +28,16 @@ scripts/      flash-bootimg.sh, find-phone.sh
 docs/         design, UEFI details, switch app, troubleshooting
 ```
 
+## Prebuilt images
+
+[Release v0.1.0](https://github.com/NanoTurtle1145/r11s-dualboot/releases/tag/v0.1.0):
+
+| Asset | Where it goes |
+|---|---|
+| `boot-r11s-keys.img` | p21 `boot` — kernel + volume-key menu (no touch) |
+| `boot-r11s.img` | p21 `boot` — UEFI firmware (needs ESP on p22) |
+| `boot-menu4.img` | p21 `boot` — previous known-good menu image (recovery) |
+
 ## Boot chain
 
 Android boot image path:
