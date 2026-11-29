@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=R11S 启动系统
+Comment=切换下次启动的系统（Debian / Arch）
+Exec=/usr/local/bin/r11s-switch
+Icon=system-reboot
+Terminal=false
+Categories=Settings;System;
+Keywords=boot;debian;arch;switch;

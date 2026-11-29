@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for R11S boot system switch request
+
+[Path]
+PathExists=/var/lib/r11s/boot-request
+Unit=r11s-switch-request.service
+
+[Install]
+WantedBy=multi-user.target

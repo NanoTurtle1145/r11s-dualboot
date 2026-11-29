@@ -1,0 +1,31 @@
+#!/bin/sh
+# Apply boot-system switch request (runs as root via systemd path unit)
+REQ=/var/lib/r11s/boot-request
+[ -f "$REQ" ] || exit 0
+val=$(cat "$REQ" 2>/dev/null)
+rm -f "$REQ"
+rb=0
+case "$val" in
+  reboot:*) rb=1; val=${val#reboot:} ;;
+esac
+case "$val" in
+  debian|arch) ;;
+  *) exit 0 ;;
+esac
+ch=/
+if [ ! -w /roots-choice ]; then
+  mkdir -p /run/r11s-ud
+  dev=$(findmnt -no SOURCE / 2>/dev/null | sed 's/\[.*//')
+  mount "$dev" /run/r11s-ud 2>/dev/null || \
+  mount /dev/disk/by-partlabel/userdata /run/r11s-ud 2>/dev/null || \
+  mount /dev/disk/by-name/userdata /run/r11s-ud 2>/dev/null || \
+  mount /dev/mmcblk1p69 /run/r11s-ud 2>/dev/null || exit 1
+  ch=/run/r11s-ud
+fi
+printf '%s\n' "$val" > "$ch/roots-choice"
+mkdir -p /var/lib/r11s 2>/dev/null
+printf '%s\n' "$val" > /var/lib/r11s/current 2>/dev/null
+sync
+case "$ch" in /run/*) umount "$ch" 2>/dev/null ;; esac
+[ "$rb" = 1 ] && systemctl reboot
+exit 0

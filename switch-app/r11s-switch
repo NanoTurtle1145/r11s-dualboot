@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""R11S boot system switcher (GTK3 / CLI)"""
+import os, sys, time
+
+REQ_DIR = "/var/lib/r11s"
+REQ = os.path.join(REQ_DIR, "boot-request")
+CHOICE_FILES = ("/roots-choice", "/run/r11s-ud/roots-choice", "/var/lib/r11s/current")
+NAMES = {"debian": "Debian", "arch": "Arch Linux"}
+
+
+def current_choice():
+    for p in CHOICE_FILES:
+        try:
+            with open(p) as f:
+                v = f.read().strip()
+            if v in NAMES:
+                return v
+        except OSError:
+            pass
+    return None
+
+
+def send_request(value, reboot=False):
+    os.makedirs(REQ_DIR, exist_ok=True)
+    try:
+        with open(REQ, "w") as f:
+            f.write(("reboot:" if reboot else "") + value)
+    except OSError as e:
+        return False, str(e)
+    for _ in range(60):
+        if not os.path.exists(REQ):
+            return True, ""
+        time.sleep(0.1)
+    return False, "后台服务未处理请求（检查 r11s-switch.path）"
+
+
+def cli(args):
+    if args and args[0] == "status":
+        print(current_choice() or "unknown")
+        return 0
+    if not args or args[0] not in ("debian", "arch"):
+        print("用法: r11s-switch [debian|arch] [--reboot]")
+        print("      r11s-switch status")
+        return 1
+    val = args[0]
+    rb = "--reboot" in args
+    ok, err = send_request(val, rb)
+    if ok:
+        print(("已设置下次启动 %s" % NAMES[val]) + ("，正在重启…" if rb else ""))
+        return 0
+    print("失败:", err)
+    return 1
+
+
+def gui():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk, GLib
+
+    css = b"""
+    window { background: #101a2b; }
+    label.title { color: #eaf0ff; font-size: 34px; font-weight: bold; }
+    label.sub { color: #93a3c0; font-size: 20px; }
+    button.big { font-size: 28px; padding: 28px; border-radius: 14px; }
+    button.sel { background: #2f7dff; color: white; }
+    button { font-size: 22px; padding: 16px; }
+    """
+    prov = Gtk.CssProvider()
+    prov.load_from_data(css)
+    Gtk.StyleContext.add_provider_for_screen(
+        __import__("gi").repository.Gdk.Screen.get_default(), prov,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    win = Gtk.Window(title="R11S 启动系统")
+    win.set_default_size(420, 620)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22)
+    box.set_margin_top(40); box.set_margin_bottom(40)
+    box.set_margin_start(30); box.set_margin_end(30)
+    win.add(box)
+
+    t = Gtk.Label(label="R11S 启动系统"); t.get_style_context().add_class("title"); box.pack_start(t, False, False, 0)
+    sub = Gtk.Label(); sub.get_style_context().add_class("sub"); box.pack_start(sub, False, False, 0)
+
+    state = {"val": current_choice() or "debian"}
+    btns = {}
+    group = []
+    for key in ("debian", "arch"):
+        b = Gtk.RadioButton.new_with_label_from_widget(group[0] if group else None, NAMES[key])
+        b.get_style_context().add_class("big")
+        b.connect("toggled", lambda w, k=key: on_pick(k) if w.get_active() else None)
+        box.pack_start(b, False, False, 0)
+        btns[key] = b; group.append(b)
+
+    def refresh():
+        for k, b in btns.items():
+            b.set_active(k == state["val"])
+        sub.set_text("当前下次启动: " + NAMES.get(current_choice(), "未知"))
+
+    def on_pick(k):
+        state["val"] = k
+
+    def apply_only(w):
+        ok, err = send_request(state["val"], False)
+        refresh()
+        msg = "已设置下次启动 " + NAMES[state["val"]] if ok else "失败: " + err
+        sub.set_text(msg)
+
+    def apply_reboot(w):
+        ok, err = send_request(state["val"], True)
+        if not ok:
+            sub.set_text("失败: " + err)
+            return
+        sub.set_text("正在重启…")
+        win.set_sensitive(False)
+
+    box.pack_start(Gtk.Separator(), False, False, 6)
+    b1 = Gtk.Button(label="设为下次启动"); b1.connect("clicked", apply_only); box.pack_start(b1, False, False, 0)
+    b2 = Gtk.Button(label="立即重启并切换"); b2.connect("clicked", apply_reboot); box.pack_start(b2, False, False, 0)
+    b3 = Gtk.Button(label="关闭"); b3.connect("clicked", lambda w: win.destroy()); box.pack_start(b3, False, False, 0)
+
+    refresh()
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if not a:
+        try:
+            gui()
+        except Exception as e:
+            print("GUI 不可用:", e, file=sys.stderr)
+            sys.exit(1)
+    else:
+        sys.exit(cli(a))

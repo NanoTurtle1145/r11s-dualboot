@@ -1,0 +1,6 @@
+[Unit]
+Description=Apply R11S boot system switch request
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/r11s-switch-apply

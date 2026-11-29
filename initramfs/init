@@ -1,0 +1,125 @@
+#!/bin/busybox sh
+
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+
+resolve_userdata() {
+	for retry in $(seq 1 150); do
+		for b in /sys/class/block/mmcblk*p*; do
+			[ -r "$b/uevent" ] || continue
+			partname=$(sed -n 's/^PARTNAME=//p' "$b/uevent")
+			[ "$partname" = userdata ] || continue
+			printf '/dev/%s\n' "${b##*/}"
+			return 0
+		done
+		sleep 0.1
+	done
+	return 1
+}
+
+emergency_shell() {
+	echo "Arch root mount failed: $*" >&2
+	echo "$*" > /log
+	mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
+	g=/sys/kernel/config/usb_gadget/r11t-rescue
+	mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409"
+	echo 0x18d1 > "$g/idVendor"
+	echo 0xd004 > "$g/idProduct"
+	echo r11t-root-failure > "$g/strings/0x409/serialnumber"
+	echo OPPO > "$g/strings/0x409/manufacturer"
+	echo 'R11T root mount failure' > "$g/strings/0x409/product"
+	echo 'Emergency ACM console' > "$g/configs/c.1/strings/0x409/configuration"
+	mkdir -p "$g/functions/acm.usb0"
+	[ -e "$g/configs/c.1/acm.usb0" ] || \
+		ln -s "$g/functions/acm.usb0" "$g/configs/c.1/acm.usb0"
+	set -- /sys/class/udc/*
+	[ -e "$1" ] && echo "${1##*/}" > "$g/UDC"
+	while [ ! -e /dev/ttyGS0 ]; do sleep 1; done
+	stty -F /dev/ttyGS0 raw -echo
+	exec setsid sh -c 'exec sh < /dev/ttyGS0 > /dev/ttyGS0 2>&1'
+}
+
+ROOT_DEV=$(resolve_userdata) || emergency_shell 'userdata partition not found'
+mkdir -p /newroot
+ok=0
+for i in 1 2 3; do
+	if mount -t ext4 "$ROOT_DEV" /newroot 2>/dev/null; then ok=1; break; fi
+	sleep 1
+done
+[ "$ok" = 1 ] || emergency_shell "cannot mount $ROOT_DEV"
+
+blog() {
+	printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >> /newroot/dual-boot.log 2>/dev/null
+	printf 'r11s: %s\n' "$*" > /dev/tty0 2>/dev/null
+}
+mount -o remount,rw /newroot 2>/dev/null
+blog "mounted userdata $ROOT_DEV"
+
+DEF=debian
+if [ -r /newroot/roots-choice ]; then
+	DEF=$(cat /newroot/roots-choice 2>/dev/null)
+fi
+case "$DEF" in debian|arch) ;; *) DEF=debian ;; esac
+mkdir -p /tmp 2>/dev/null
+printf '%s' "$DEF" > /tmp/default 2>/dev/null
+
+if [ -x /bootmenu ]; then
+	/bootmenu >/dev/null 2>&1
+	rc=$?
+	blog "menu rc=$rc default=$DEF"
+	case "$rc" in
+		2) DEF=arch ;;
+		1) DEF=debian ;;
+	esac
+fi
+CHOICE=$DEF
+
+ATT=/newroot/arch-boot-attempts
+n=$(cat "$ATT" 2>/dev/null)
+case "$n" in ''|*[!0-9]*) n=0 ;; esac
+if [ "$CHOICE" = arch ] && [ "$n" -ge 2 ]; then
+	blog "arch attempts=$n >= 2 -> fallback debian"
+	CHOICE=debian
+fi
+
+NEWROOT=/newroot
+case "$CHOICE" in
+	arch)
+		SUB=/newroot/roots/arch
+		if [ -x "$SUB/sbin/init" ]; then
+			mkdir -p /subroot
+			printf '%s' "$((n+1))" > "$ATT" 2>/dev/null
+			if mount --bind "$SUB" /subroot 2>/dev/null; then
+				NEWROOT=/subroot
+				blog "arch attempt $((n+1))"
+			else
+				blog "bind arch failed -> debian"
+				CHOICE=debian
+				NEWROOT=/newroot
+			fi
+		else
+			blog "arch rootfs missing -> debian"
+			CHOICE=debian
+		fi
+		;;
+	*)
+		if [ ! -x /newroot/sbin/init ]; then
+			blog "debian /sbin/init missing"
+			emergency_shell '/sbin/init is missing'
+		fi
+		printf '0' > "$ATT" 2>/dev/null
+		;;
+esac
+printf '%s\n' "$CHOICE" > /newroot/roots-choice 2>/dev/null
+sync
+
+mkdir -p "$NEWROOT/dev" "$NEWROOT/proc" "$NEWROOT/sys" 2>/dev/null
+mount --move /dev "$NEWROOT/dev" 2>/dev/null || blog "move /dev failed"
+mount --move /proc "$NEWROOT/proc" 2>/dev/null || blog "move /proc failed"
+mount --move /sys "$NEWROOT/sys" 2>/dev/null || blog "move /sys failed"
+blog "switch_root $NEWROOT"
+exec switch_root "$NEWROOT" /sbin/init
+blog "switch_root returned; holding"
+while :; do sleep 1; done

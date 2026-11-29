@@ -1,0 +1,5 @@
+bootmenu
+boot-*.img
+initrd*.img
+rootfs/
+*.o
