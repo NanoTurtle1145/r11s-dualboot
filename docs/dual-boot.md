@@ -2,7 +2,7 @@
 
 Both Debian and Arch live inside one ext4 `userdata` partition; no repartitioning.
 
-## Partitions (OPPO R11s / PBEM00)
+## Partitions (OPPO R11s / R11st)
 
 | Partition | Name | Size | Use |
 |---|---|---|---|

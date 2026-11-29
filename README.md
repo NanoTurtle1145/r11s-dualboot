@@ -3,7 +3,7 @@
 [![build](https://github.com/NanoTurtle1145/r11s-dualboot/actions/workflows/build.yml/badge.svg)](https://github.com/NanoTurtle1145/r11s-dualboot/actions/workflows/build.yml)
 
 Everything needed to run **Debian 13 (trixie)** and **Arch Linux ARM** on one
-OPPO R11s / R11st (PBEM00, Snapdragon 660), pick the system at boot, and (optionally)
+OPPO R11st (R11s series, Snapdragon 660), pick the system at boot, and (optionally)
 boot through a UEFI firmware built from edk2-msm.
 
 No repartitioning: both rootfs live inside the 99 GB `userdata` partition.
