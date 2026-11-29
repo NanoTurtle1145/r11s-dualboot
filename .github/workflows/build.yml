@@ -1,0 +1,60 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  initramfs:
+    name: build bootmenu + initramfs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld cpio gzip python3-pil fonts-noto-cjk
+
+      - name: Regenerate menu assets
+        run: cd initramfs && python3 gen_menu_assets.py
+
+      - name: Compile bootmenu (aarch64 static)
+        run: |
+          cd initramfs
+          clang --target=aarch64-linux-gnu -fuse-ld=lld -nostdlib -static -O2 \
+            -fno-stack-protector -ffreestanding -DDISABLE_TOUCH \
+            -o bootmenu bootmenu.c
+          file bootmenu
+
+      - name: Assemble initramfs
+        run: |
+          cd initramfs
+          mkdir -p rootfs/bin rootfs/dev
+          cp busybox-aarch64 rootfs/bin/busybox
+          cp init rootfs/init
+          cp bootmenu rootfs/bootmenu
+          ( cd rootfs && find . -print0 | cpio --null -o -H newc 2>/dev/null ) | gzip -9 > initrd.img
+          ls -lh initrd.img
+
+      - name: Test boot image packing
+        run: |
+          head -c 1048576 /dev/zero > /tmp/kernel.bin
+          python3 initramfs/pack-bootimg.py --kernel /tmp/kernel.bin \
+            --ramdisk initramfs/initrd.img --header initramfs/boot-header.bin \
+            --output /tmp/boot-test.img
+          file /tmp/boot-test.img
+
+      - name: Lint scripts and switch app
+        run: |
+          python3 -m py_compile switch-app/r11s-switch initramfs/pack-bootimg.py
+          for f in initramfs/build.sh scripts/*.sh switch-app/install.sh; do sh -n "$f"; done
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: r11s-initramfs
+          path: |
+            initramfs/bootmenu
+            initramfs/initrd.img
