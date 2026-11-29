@@ -59,4 +59,4 @@ with open(OUT, "w") as f:
     for name, w, h, bits in out:
         f.write(f'  {{"{name}", {w}, {h}, a_{name}}},\n')
     f.write("  {0,0,0,0}\n};\n")
-print("generated", OUT,, sum(len(b) for _,_,_,b in out), "bytes of masks")
+print("generated", OUT, sum(len(b) for _,_,_,b in out), "bytes of masks")
